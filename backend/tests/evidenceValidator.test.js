@@ -1,0 +1,245 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { validateAndEnforceFirewall } from '../src/utils/evidenceValidator.js';
+import { buildStructuredBrief } from '../src/utils/briefBuilder.js';
+import { findEvidenceSpan, stripCodeFences } from '../src/utils/textUtils.js';
+
+const SAMPLE_REQUEST =
+  'I need a modern e-commerce website where customers can browse products, add items to their cart and purchase them. The website should look professional and load quickly. I want it completed as soon as possible.';
+
+test('findEvidenceSpan supports exact, case-insensitive, and normalized whitespace/quotes', () => {
+  const exact = findEvidenceSpan(SAMPLE_REQUEST, 'customers can browse products');
+  assert.equal(exact.verified, true);
+  assert.equal(exact.matchType, 'exact');
+  assert.equal(exact.exactText, 'customers can browse products');
+
+  const ci = findEvidenceSpan(SAMPLE_REQUEST, 'CUSTOMERS CAN BROWSE PRODUCTS');
+  assert.equal(ci.verified, true);
+  assert.equal(ci.matchType, 'case-insensitive');
+  assert.equal(ci.exactText, 'customers can browse products');
+
+  const norm = findEvidenceSpan(SAMPLE_REQUEST, '  modern   e-commerce\nwebsite ');
+  assert.equal(norm.verified, true);
+  assert.equal(norm.matchType, 'normalized');
+  assert.equal(norm.exactText, 'modern e-commerce website');
+
+  const fabricated = findEvidenceSpan(SAMPLE_REQUEST, 'pay via Stripe credit cards');
+  assert.equal(fabricated.verified, false);
+  assert.equal(fabricated.matchType, 'not-found');
+
+  const empty = findEvidenceSpan(SAMPLE_REQUEST, '   ');
+  assert.equal(empty.verified, false);
+});
+
+test('stripCodeFences removes markdown JSON fences cleanly', () => {
+  assert.equal(stripCodeFences('```json\n{"ok":true}\n```'), '{"ok":true}');
+  assert.equal(stripCodeFences('```\n{"ok":true}\n```'), '{"ok":true}');
+  assert.equal(stripCodeFences('{"ok":true}'), '{"ok":true}');
+});
+
+test('Assumption Firewall accepts exact evidence and rejects fabricated confirmed quotes', () => {
+  const rawAiOutput = {
+    projectOverview: 'An e-commerce website for browsing and purchasing products.',
+    projectObjectives: ['Allow customers to browse and buy products online.'],
+    confirmedRequirements: [
+      {
+        title: 'Product Browsing',
+        description: 'Customers can browse available products.',
+        evidence: 'customers can browse products',
+        category: 'Functional',
+      },
+      {
+        title: 'Stripe Payment Integration',
+        description: 'Accept card payments via Stripe.',
+        evidence: 'customers pay with Stripe credit cards',
+        category: 'Payment',
+      },
+      {
+        title: 'Admin Dashboard',
+        description: 'Manage inventory from an admin portal.',
+        evidence: '',
+        category: 'Admin',
+      },
+    ],
+    unclearRequirements: [
+      {
+        title: 'Modern Design',
+        description: 'Modern visual aesthetic requested.',
+        evidence: 'modern e-commerce website',
+        whyUnclear: 'No design references or brand guidelines provided.',
+      },
+      {
+        title: 'Fabricated Unclear Quote',
+        description: 'Should be removed as evidence.',
+        evidence: 'ultra futuristic 3D animations',
+        whyUnclear: 'Not quantified.',
+      },
+    ],
+    missingRequirements: [
+      {
+        title: 'Payment Methods',
+        description: 'No payment gateway or methods mentioned.',
+        whyItMatters: 'Determines checkout flow and integrations.',
+        potentialImpact: 'Cannot finalise checkout architecture.',
+      },
+    ],
+    vagueTerms: [
+      {
+        term: 'quickly',
+        originalContext: 'load quickly',
+        reason: 'No measurable load-time target.',
+      },
+      {
+        term: 'scalable',
+        originalContext: 'highly scalable backend',
+        reason: 'Should be filtered because it is not in the original request.',
+      },
+    ],
+    risks: [
+      {
+        title: 'Payment Integration Not Defined',
+        description: 'Payment methods are unspecified.',
+        priority: 'high',
+        relatedRequirement: 'Payment Methods',
+        impact: 'Could delay development planning.',
+        recommendedClarification: 'Ask which payment gateways are required.',
+      },
+      {
+        title: 'Design Preferences Missing',
+        description: 'Visual direction unspecified.',
+        priority: 'moderate',
+        relatedRequirement: 'Modern Design',
+        impact: 'May cause design rework.',
+        recommendedClarification: 'Request reference websites.',
+      },
+    ],
+    clarificationQuestions: [
+      {
+        question: 'Which payment methods should the website support?',
+        reason: 'Determines checkout integration scope.',
+        priority: 'Critical',
+        relatedRequirement: 'Payment Methods',
+        answered: true,
+      },
+      {
+        question: 'which payment methods should the website support',
+        reason: 'Duplicate question should be removed.',
+        priority: 'Important',
+        relatedRequirement: 'Payment Methods',
+      },
+    ],
+    deliverables: ['Finalise project requirements with client'],
+    optionalSuggestions: [
+      {
+        title: 'Wishlist Feature',
+        description: 'Allow users to save favourite items.',
+      },
+    ],
+  };
+
+  const result = validateAndEnforceFirewall(rawAiOutput, SAMPLE_REQUEST);
+
+  assert.equal(result.confirmedRequirements.length, 1);
+  assert.equal(result.confirmedRequirements[0].title, 'Product Browsing');
+  assert.equal(result.confirmedRequirements[0].evidenceVerified, true);
+  assert.equal(result.confirmedRequirements[0].status, 'CONFIRMED');
+  assert.ok(result.confirmedRequirements[0].evidenceSpan.start >= 0);
+
+  assert.equal(result.assumptionFirewallReport.firewallStatus, 'ITEMS_FILTERED');
+  assert.equal(result.assumptionFirewallReport.totalSubmittedConfirmed, 3);
+  assert.equal(result.assumptionFirewallReport.verifiedConfirmed, 1);
+  assert.ok(
+    result.optionalSuggestions.some((s) => s.title === 'Stripe Payment Integration')
+  );
+  assert.ok(result.optionalSuggestions.some((s) => s.title === 'Admin Dashboard'));
+
+  assert.equal(result.unclearRequirements.length, 2);
+  assert.equal(result.unclearRequirements[0].evidenceVerified, true);
+  assert.equal(result.unclearRequirements[1].evidenceVerified, false);
+  assert.equal(result.unclearRequirements[1].evidence, '');
+
+  assert.equal(result.vagueTerms.length, 1);
+  assert.equal(result.vagueTerms[0].term, 'quickly');
+
+  assert.equal(result.risks[0].priority, 'High');
+  assert.equal(result.risks[1].priority, 'Medium');
+
+  // Duplicate question removed and answered: true preserved
+  assert.equal(result.clarificationQuestions.length, 1);
+  assert.equal(result.clarificationQuestions[0].answered, true);
+});
+
+test('buildStructuredBrief blocks tampered unverified confirmedRequirement edits', () => {
+  const validated = validateAndEnforceFirewall(
+    {
+      projectOverview: 'E-commerce project.',
+      projectObjectives: ['Sell products online.'],
+      confirmedRequirements: [
+        {
+          title: 'Product Browsing',
+          description: 'Browse catalog.',
+          evidence: 'browse products',
+          category: 'Functional',
+        },
+      ],
+      unclearRequirements: [
+        {
+          title: 'Modern Design',
+          evidence: 'modern e-commerce website',
+          whyUnclear: 'No design references.',
+        },
+      ],
+      missingRequirements: [
+        {
+          title: 'Payment Methods',
+          whyItMatters: 'Checkout cannot be finalised.',
+        },
+      ],
+      risks: [],
+      clarificationQuestions: [
+        {
+          question: 'Which payment methods are required?',
+          priority: 'Critical',
+          answered: true,
+        },
+      ],
+      deliverables: ['Approve scope'],
+      optionalSuggestions: [],
+    },
+    SAMPLE_REQUEST
+  );
+
+  const { brief, markdown } = buildStructuredBrief({
+    projectName: 'Online Store',
+    category: 'E-commerce',
+    clientRequest: SAMPLE_REQUEST,
+    analysis: validated,
+    updates: {
+      confirmedRequirements: [
+        {
+          id: 'req-c-1',
+          title: 'Product Browsing',
+          description: 'Updated description',
+          evidence: 'browse products',
+          category: 'Functional',
+        },
+        {
+          id: 'req-c-evil',
+          title: 'Injected Fake Requirement',
+          description: 'Should be blocked by firewall.',
+          evidence: 'guaranteed 100k users per second',
+          category: 'Performance',
+        },
+      ],
+    },
+  });
+
+  assert.equal(brief.confirmedRequirements.length, 1);
+  assert.equal(brief.confirmedRequirements[0].title, 'Product Browsing');
+  assert.equal(brief.confirmedRequirements[0].description, 'Updated description');
+  assert.equal(brief.clientClarificationQuestions[0].answered, true);
+  assert.equal(brief.missingInformation[0].status, 'To be confirmed with client.');
+  assert.equal(brief.unclearRequirements[0].status, 'To be confirmed with client.');
+  assert.match(markdown, /To be confirmed with client\./);
+  assert.doesNotMatch(markdown, /Injected Fake Requirement/);
+});
