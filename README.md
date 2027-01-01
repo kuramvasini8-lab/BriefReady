@@ -91,10 +91,6 @@ BriefReady/
 │   │   └── evidenceValidator.test.js
 │   ├── .env.example
 │   └── package.json
-├── api/
-│   └── index.js
-├── package.json
-├── vercel.json
 └── README.md
 ```
 
@@ -175,7 +171,7 @@ Open `http://localhost:5173`. Vite automatically proxies `/api` requests to `htt
 
 ## Deployment (Full-Stack on Vercel — Free Hobby Tier)
 
-BriefReady deploys both the React frontend and Express API to a single **Vercel** project using [vercel.json](vercel.json) and [api/index.js](api/index.js) (no credit card or separate backend host needed).
+BriefReady deploys both the React frontend and Express API to a single **Vercel** project using Vercel Services in [vercel.json](vercel.json) (no credit card or separate backend host needed).
 
 1. Push the repository to GitHub.
 2. Import the repository on [Vercel](https://vercel.com/new).
