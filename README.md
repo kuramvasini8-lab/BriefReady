@@ -91,7 +91,10 @@ BriefReady/
 │   │   └── evidenceValidator.test.js
 │   ├── .env.example
 │   └── package.json
-├── render.yaml
+├── api/
+│   └── index.js
+├── package.json
+├── vercel.json
 └── README.md
 ```
 
@@ -102,7 +105,7 @@ BriefReady/
 - **Frontend:** React 19, Vite, Tailwind CSS, React Router, Lucide React
 - **Backend:** Node.js, Express, Helmet, CORS, Express Rate Limit
 - **AI:** Google Gemini API (`@google/genai`) with structured JSON response schema
-- **Hosting:** Vercel (frontend) & Render (backend)
+- **Hosting:** Full-stack Vercel (frontend + serverless Express API)
 
 ---
 
@@ -170,31 +173,19 @@ Open `http://localhost:5173`. Vite automatically proxies `/api` requests to `htt
 
 ---
 
-## Deployment
+## Deployment (Full-Stack on Vercel — Free Hobby Tier)
 
-### Deploy Backend to Render
+BriefReady deploys both the React frontend and Express API to a single **Vercel** project using [vercel.json](vercel.json) and [api/index.js](api/index.js) (no credit card or separate backend host needed).
 
 1. Push the repository to GitHub.
-2. Create a new **Web Service** on [Render](https://render.com) (or use `render.yaml` Blueprint).
-3. Configure:
-   - **Root Directory:** `backend`
-   - **Build Command:** `npm install`
-   - **Start Command:** `npm start`
-   - **Health Check Path:** `/api/health`
-4. Set environment variables on Render:
+2. Import the repository on [Vercel](https://vercel.com/new).
+3. Keep **Root Directory** as `./` (the repository root — Vercel reads `vercel.json` automatically).
+4. Add environment variables in Vercel:
    - `NODE_ENV=production`
    - `GEMINI_API_KEY=<your key>`
    - `GEMINI_MODEL=gemini-3.5-flash-lite`
-   - `FRONTEND_URL=https://your-vercel-app.vercel.app`
-5. Copy the deployed Render URL (e.g., `https://briefready-api.onrender.com`).
-
-### Deploy Frontend to Vercel
-
-1. Import the GitHub repository on [Vercel](https://vercel.com).
-2. Set **Root Directory** to `frontend` (Vite is detected automatically; `vercel.json` handles SPA routing).
-3. Add environment variable:
-   - `VITE_API_BASE_URL=https://briefready-api.onrender.com`
-4. Deploy and update `FRONTEND_URL` on Render to match your live Vercel domain.
+   - Leave `VITE_API_BASE_URL` empty/unset so the frontend calls same-origin `/api/*`.
+5. Click **Deploy**. Verify `https://<your-app>.vercel.app/api/health` returns `"status": "ok"`.
 
 ---
 
